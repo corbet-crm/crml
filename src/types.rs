@@ -73,9 +73,9 @@ impl Message {
 pub struct Participant {
     pub mailbox: Mailbox,
     pub declined: bool,
-    /// Invited and has said neither yes nor maybe. Never set for the organiser, nor where the event keeps no
-    /// answer for this participant. It matters for the owner only: a guest of the owner who has not answered
-    /// is still met.
+    /// Invited and has said neither yes nor maybe; an invitation that keeps no answer counts as not answered.
+    /// Never set for the organiser, nor where the event names none. It matters for the owner only: a guest of
+    /// the owner who has not answered is still met.
     pub unanswered: bool,
 }
 
