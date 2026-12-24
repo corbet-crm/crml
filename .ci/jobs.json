@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "generator": "ccid render v1",
+  "tool_revision": "",
+  "manifest_sha256": "5ce39debb597c49f12e1beb915b9a6db0d97f353dbc626ddb9f5b757dd129cdf",
+  "jobs": {
+    "verify": {
+      "job": "verify",
+      "scheduler": "forgejo",
+      "checks": [
+        "test"
+      ],
+      "workflow": "ci",
+      "command": [
+        "bash",
+        ".ci/run-job.sh"
+      ],
+      "runs_on": "linux",
+      "fold_portable_paths": "report",
+      "archive_inputs": true
+    }
+  }
+}
