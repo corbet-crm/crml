@@ -88,25 +88,20 @@ fn list_key(raw: &str) -> String {
     inner.trim().trim_end_matches('.').to_lowercase()
 }
 
-/// The addresses of cards of one human being. An address that cards of different names share is nobody's own.
+/// The addresses of cards of one human being. An address that cards of different names share is nobody's own;
+/// a card without a name names nobody else.
 fn carded(cards: &[Card]) -> HashSet<String> {
     let mut names: HashMap<String, BTreeSet<String>> = HashMap::new();
     for card in cards.iter().filter(|c| c.individual) {
-        let name = card
-            .name
-            .as_deref()
-            .and_then(names::clean)
-            .unwrap_or_default();
+        let name = card.name.as_deref().and_then(names::clean);
+        let name = name.map(|n| names::full_name_key(&n).unwrap_or_else(|| n.to_lowercase()));
         for address in card.emails.iter().filter_map(|a| normalize(a)) {
-            names
-                .entry(address)
-                .or_default()
-                .insert(name.to_lowercase());
+            names.entry(address).or_default().extend(name.clone());
         }
     }
     names
         .into_iter()
-        .filter(|(_, names)| names.len() == 1)
+        .filter(|(_, names)| names.len() <= 1)
         .map(|(address, _)| address)
         .collect()
 }
@@ -272,7 +267,7 @@ impl Book {
             }
             if let Some(uid) = &e.pointer.message_id {
                 let key = (uid.clone(), e.start);
-                if cancelled.contains(&key) || !held.insert(key) {
+                if cancelled.contains(&key) || held.contains(&key) {
                     continue;
                 }
             }
@@ -283,7 +278,13 @@ impl Book {
                 .filter(|p| !p.declined)
                 .filter_map(|p| Some((normalize(&p.mailbox.address)?, p.mailbox.name.as_deref())))
                 .collect();
-            if !present.iter().any(|(a, _)| rules.is_own(a)) {
+            // an invitation the owner has not said yes to is no meeting
+            let attends = e.participants.iter().any(|p| {
+                !p.declined
+                    && !p.unanswered
+                    && normalize(&p.mailbox.address).is_some_and(|a| rules.is_own(&a))
+            });
+            if !attends {
                 continue;
             }
             let others: BTreeSet<&String> = present
@@ -307,6 +308,10 @@ impl Book {
                 }
             }
             if !with.is_empty() {
+                // another copy of the event counts if this one brought no contact
+                if let Some(uid) = &e.pointer.message_id {
+                    held.insert((uid.clone(), e.start));
+                }
                 contacts.push(Contact {
                     when,
                     kind: Kind::Meeting,
@@ -339,8 +344,10 @@ impl Book {
             .collect();
         for (card, addresses) in cards.iter().zip(&card_addresses) {
             if card.individual {
-                for a in addresses.iter().skip(1) {
-                    join.join(&addresses[0], a);
+                // an address on the cards of two people joins nobody
+                let own: Vec<&String> = addresses.iter().filter(|a| carded.contains(*a)).collect();
+                for a in own.iter().skip(1) {
+                    join.join(own[0], a);
                 }
             }
         }
@@ -414,8 +421,10 @@ impl Book {
 
         let mut cards_of: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
         for (c, addresses) in card_addresses.iter().enumerate() {
+            // and lends neither of the two its name or numbers
             let owners: BTreeSet<usize> = addresses
                 .iter()
+                .filter(|a| carded.contains(*a))
                 .filter_map(|a| of_address.get(a.as_str()).copied())
                 .collect();
             if cards[c].individual {

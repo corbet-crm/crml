@@ -60,10 +60,12 @@ fn world() -> Input {
                     Participant {
                         mailbox: me(),
                         declined: false,
+                        unanswered: false,
                     },
                     Participant {
                         mailbox: them(),
                         declined: false,
+                        unanswered: false,
                     },
                 ],
                 cancelled: false,

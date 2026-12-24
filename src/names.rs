@@ -10,9 +10,31 @@ use std::collections::BTreeMap;
 
 const RECENT: i64 = 2 * 365 * 86_400;
 
+/// Longer names are cut before they are decoded.
+const LONGEST: usize = 500;
+
+/// Direction marks, zero-width characters and tags: they show nothing and can hide text from a reader.
+/// The joiners (U+200C, U+200D) stay, scripts need them.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{61c}'
+            | '\u{200b}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
 /// The readable name, or `None` when there is none (empty, or only an address).
 pub fn clean(raw: &str) -> Option<String> {
-    let mut text = decode_words(raw.trim());
+    let raw: String = raw.trim().chars().take(LONGEST).collect();
+    let mut text = decode_words(&raw);
+    text.retain(|c| !is_invisible(c));
     for quote in ['"', '\''] {
         if text.len() >= 2 && text.starts_with(quote) && text.ends_with(quote) {
             text = text[1..text.len() - 1].to_owned();

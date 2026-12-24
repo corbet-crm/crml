@@ -55,6 +55,7 @@ fn event(id: &str, date: &str, who: &[&str]) -> Event {
             .map(|a| Participant {
                 mailbox: Mailbox::new(None, a),
                 declined: false,
+                unanswered: false,
             })
             .collect(),
         cancelled: false,
@@ -228,6 +229,100 @@ fn office_words_keep_offices_out_and_surnames_in() {
     let mut found = ids(&b);
     found.sort();
     assert_eq!(found, expected);
+}
+
+#[test]
+fn an_address_on_the_cards_of_two_people_joins_nobody() {
+    let mut a = card("1", "Ada Berg", &["ada@example.com", "house@example.com"]);
+    let mut b = card("2", "Bo Berg", &["bo@example.com", "house@example.com"]);
+    a.phones = vec!["1".into()];
+    b.phones = vec!["2".into()];
+    // the same person written the other way round, and a card without a name, share nothing with anybody
+    let c = card("3", "Cy Dahl", &["cy@example.com", "cy@example.net"]);
+    let d = card("4", "Dahl, Cy", &["cy@example.net"]);
+    let mut unnamed = card("5", "", &["cy@example.com"]);
+    unnamed.name = None;
+    let input = Input {
+        messages: vec![sent(
+            "1",
+            "2025-01-01",
+            &[
+                "ada@example.com",
+                "bo@example.com",
+                "house@example.com",
+                "cy@example.com",
+                "cy@example.net",
+            ],
+        )],
+        cards: vec![a, b, c, d, unnamed],
+        ..Input::default()
+    };
+    let book = book(config(), input);
+    assert_eq!(
+        ids(&book),
+        [
+            "ada@example.com",
+            "bo@example.com",
+            "cy@example.com",
+            "house@example.com"
+        ]
+    );
+    let phones: Vec<usize> = book.persons.iter().map(|p| p.phones.len()).collect();
+    assert_eq!(phones, [1, 1, 0, 0]);
+    assert_eq!(book.persons[3].name, None);
+}
+
+#[test]
+fn a_card_goes_before_a_list_id() {
+    let mut claimed = mail("2", "2025-01-02", "x@example.net", &["me@example.org"]);
+    claimed.list_id = Some("<ann.example.com>".into());
+    let input = Input {
+        messages: vec![sent("1", "2025-01-01", &["ann@example.com"]), claimed],
+        cards: vec![card("1", "Ann Example", &["ann@example.com"])],
+        ..Input::default()
+    };
+    assert_eq!(ids(&book(config(), input)), ["ann@example.com"]);
+}
+
+#[test]
+fn a_meeting_needs_the_owners_yes_and_a_copy_without_contact_holds_nothing() {
+    let who = ["me@example.org", "eve@example.com"];
+    let mut unanswered = event("1", "2025-02-01", &who);
+    unanswered.participants[0].unanswered = true;
+    let stranger = book(
+        config(),
+        Input {
+            events: vec![unanswered.clone()],
+            ..Input::default()
+        },
+    );
+    assert!(stranger.persons.is_empty());
+    // a guest who has not answered the owner is met all the same
+    let mut guest = event("2", "2025-02-02", &who);
+    guest.participants[1].unanswered = true;
+    // the same event in another calendar, where the owner said yes
+    let mut accepted = event("3", "2025-02-01", &who);
+    accepted.pointer.message_id = unanswered.pointer.message_id.clone();
+    // and a copy without the other one, read first, hides nobody
+    let mut alone = event("0", "2025-02-01", &["me@example.org"]);
+    alone.pointer.message_id = unanswered.pointer.message_id.clone();
+    let b = book(
+        config(),
+        Input {
+            events: vec![alone, unanswered, guest, accepted],
+            ..Input::default()
+        },
+    );
+    assert_eq!(b.persons[0].meetings, 2);
+}
+
+#[test]
+fn names_are_cut_and_lose_what_cannot_be_seen() {
+    let hidden = "A\u{202e}n\u{200b}n\u{e0041}\u{2066} Example\u{feff}";
+    assert_eq!(names::clean(hidden).as_deref(), Some("Ann Example"));
+    let long = "x".repeat(100_000);
+    assert_eq!(names::clean(&long).map(|n| n.len()), Some(500));
+    assert_eq!(names::clean("\u{200b}\u{202e}"), None);
 }
 
 #[test]

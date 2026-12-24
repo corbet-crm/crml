@@ -171,8 +171,8 @@ impl Rules {
     }
 
     /// Why an address that is not the owner's is no person, `None` when it is one. `lists` are the list ids
-    /// seen, `carded` the addresses one human being has on an address book card: such a card outweighs the
-    /// built-in lists, not what the configuration declares. Takes normalized values.
+    /// seen, `carded` the addresses one human being has on an address book card: such a card goes before the
+    /// list ids and the built-in lists, not before what the configuration declares. Takes normalized values.
     pub(crate) fn kept_out(
         &self,
         address: &str,
@@ -188,7 +188,7 @@ impl Rules {
         let local = local.split_once('+').map_or(local, |(l, _)| l);
         let role = |list: &[String]| list.iter().any(|p| matches(p, local));
         let whole = |list: &[String]| list.iter().any(|p| matches(p, address));
-        if !lists.is_empty() && lists.contains(&format!("{local}.{domain}")) {
+        if !carded.contains(address) && lists.contains(&format!("{local}.{domain}")) {
             Some(Reason::List)
         } else if role(&self.roles) {
             Some(Reason::Role)
