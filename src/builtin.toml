@@ -5,15 +5,31 @@
 
 # The part in front of the @ (without a plus part) of addresses that are a function, not a person.
 roles = [
-  "abuse", "accounts", "accounting", "admin", "administrator", "alert", "alerts", "billing", "bounce",
-  "bounces", "bounce-*", "careers", "contact", "customercare", "customerservice", "customer-service",
-  "daemon", "do-not-reply", "donotreply", "do_not_reply", "enquiries", "feedback", "finance", "hello",
-  "help", "helpdesk", "hr", "info", "inquiries", "invoice", "invoices", "jobs", "legal", "mail",
-  "mailer", "mailer-daemon", "marketing", "news", "newsletter", "newsletters", "no-reply", "noreply",
-  "no_reply", "noreply-*", "*-noreply", "*-no-reply", "notification", "notifications", "notify",
-  "office", "orders", "postmaster", "press", "privacy", "reception", "recruiting", "reply", "root",
-  "sales", "security", "service", "shop", "support", "support-*", "team", "tickets", "unsubscribe",
+  # machines and lists
+  "bounce", "bounces", "bounce-*", "daemon", "do-not-reply", "donotreply", "do_not_reply", "mailer",
+  "mailer-daemon", "no-reply", "noreply", "no_reply", "noreply-*", "*-noreply", "*-no-reply",
+  "notification", "notifications", "notify", "reply", "unsubscribe*", "*unsubscribe", "opt-out*",
+  "member-*",
+
+  # English (some are used in every language)
+  "abuse", "accounts", "accounting", "admin", "administrator", "alert", "alerts", "billing", "careers",
+  "contact", "customercare", "enquiries", "feedback", "finance", "hello", "help", "helpdesk", "hr",
+  "info", "inquiries", "invoice", "invoices", "jobs", "legal", "mail", "marketing", "news",
+  "newsletter", "newsletters", "office", "orders", "postmaster", "press", "privacy", "reception",
+  "recruiting", "root", "sales", "security", "*service*", "shop", "*support*", "team", "tickets",
   "webmaster", "welcome",
+
+  # German
+  "kunden*", "kontakt*", "buero", "büro", "sekretariat*", "dekanat*", "pruefungsamt*", "*pruefamt*",
+  "prüfungsamt*", "fachschaft*", "*fachschaft", "bewerbung*", "rechnung*", "buchhaltung*",
+  "bestellung*", "versand*", "vertrieb*", "redaktion*", "verwaltung*", "poststelle*", "presse*",
+  "empfang", "zentrale", "hotline*", "anfrage*", "datenschutz*", "widerruf*", "termine", "mitglieder*",
+
+  # French
+  "accueil", "facturation", "commande*", "reservation*", "serviceclient*",
+
+  # Italian
+  "segreteria*", "amministrazione", "prenotazioni", "assistenza*",
 ]
 
 # Whole addresses that pass mail on for somebody else (marketplaces, ticket systems, code forges).
@@ -25,6 +41,7 @@ relays = [
   "*@mail.kleinanzeigen.de", "*@relay.kleinanzeigen.de", "*@ricardo.ch",
   "*@*.zendesk.com", "*@*.freshdesk.com", "*@*.helpscout.net", "*@*.atlassian.net",
   "*@googlegroups.com", "*@resource.calendar.google.com", "*@group.calendar.google.com",
+  "*@kontakt.mobile.de", "*@domaindiscreet.com", "*@*.responsys.*", "*@*.oraclecloud.com", "*@support.*",
 ]
 
 # Mail providers anybody can have an address at: their domain names no organisation.

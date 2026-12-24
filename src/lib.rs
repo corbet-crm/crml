@@ -11,8 +11,8 @@ mod rules;
 pub mod time;
 mod types;
 
-pub use book::{Book, Organisation, Person, PersonAddress, Suggestion};
-pub use rules::{Rules, RulesConfig, RulesError};
+pub use book::{Book, LeftOut, Organisation, Person, PersonAddress, Suggestion};
+pub use rules::{Reason, Rules, RulesConfig, RulesError};
 pub use types::*;
 
 /// The example of the README is a test.

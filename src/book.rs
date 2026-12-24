@@ -4,9 +4,10 @@
 //! The rules applied: from what was read to people, their contact, organisations and suggestions.
 
 use crate::names;
-use crate::rules::{Rules, normalize};
+use crate::rules::{Reason, Rules, normalize};
 use crate::types::*;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Older dates are a broken clock, not contact.
 const EARLIEST: i64 = 0;
@@ -66,12 +67,21 @@ pub struct Suggestion {
     pub reason: &'static str,
 }
 
+/// An address the owner wrote to or met that a rule keeps from being a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOut {
+    pub address: String,
+    pub reason: Reason,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Book {
     /// In the order of their ids.
     pub persons: Vec<Person>,
     pub organisations: Vec<Organisation>,
     pub suggestions: Vec<Suggestion>,
+    /// In the order of the addresses.
+    pub left_out: Vec<LeftOut>,
     /// Addresses that sent mail a source calls sent, but that are not declared as own.
     pub undeclared_own: Vec<String>,
 }
@@ -141,6 +151,37 @@ impl Spellings {
     }
 }
 
+/// A list id as it is compared: what stands in the angle brackets, lower case.
+fn list_key(raw: &str) -> String {
+    let inner = raw.rsplit_once('<').map_or(raw, |(_, rest)| {
+        rest.split_once('>').map_or(rest, |(id, _)| id)
+    });
+    inner.trim().trim_end_matches('.').to_lowercase()
+}
+
+/// The addresses of cards of one human being. An address that cards of different names share is nobody's own.
+fn carded(cards: &[Card]) -> HashSet<String> {
+    let mut names: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for card in cards.iter().filter(|c| c.individual) {
+        let name = card
+            .name
+            .as_deref()
+            .and_then(names::clean)
+            .unwrap_or_default();
+        for address in card.emails.iter().filter_map(|a| normalize(a)) {
+            names
+                .entry(address)
+                .or_default()
+                .insert(name.to_lowercase());
+        }
+    }
+    names
+        .into_iter()
+        .filter(|(_, names)| names.len() == 1)
+        .map(|(address, _)| address)
+        .collect()
+}
+
 /// The same mail read from two folders or sources is one mail.
 fn merge(mut messages: Vec<Message>) -> Vec<Message> {
     messages.sort_by(|a, b| a.pointer.cmp(&b.pointer));
@@ -168,7 +209,7 @@ fn merge(mut messages: Vec<Message>) -> Vec<Message> {
             Some(&i) => {
                 let kept = &mut out[i];
                 kept.sent |= m.sent;
-                kept.list_id |= m.list_id;
+                kept.list_id = kept.list_id.take().or(m.list_id);
                 kept.list_unsubscribe |= m.list_unsubscribe;
                 kept.precedence = kept.precedence.take().or(m.precedence);
                 kept.auto_submitted = kept.auto_submitted.take().or(m.auto_submitted);
@@ -199,6 +240,25 @@ impl Book {
         let mut undeclared: BTreeSet<String> = BTreeSet::new();
         // senders nobody wrote to, kept only to suggest that they are somebody known
         let mut senders: BTreeSet<String> = BTreeSet::new();
+        // of the written to and met: who a rule keeps out, and who was only among very many
+        let mut kept_out: BTreeMap<String, Reason> = BTreeMap::new();
+        let mut among_many: BTreeSet<String> = BTreeSet::new();
+        let lists: HashSet<String> = messages
+            .iter()
+            .filter_map(|m| m.list_id.as_deref().map(list_key))
+            .collect();
+        let carded = carded(&cards);
+        // the same addresses come again and again: each is judged once
+        let judged: RefCell<HashMap<String, Option<Reason>>> = RefCell::default();
+        let why = |address: &str| {
+            if let Some(&known) = judged.borrow().get(address) {
+                return known;
+            }
+            let reason = rules.kept_out(address, &lists, &carded);
+            judged.borrow_mut().insert(address.to_owned(), reason);
+            reason
+        };
+        let is_person = |address: &str| !rules.is_own(address) && why(address).is_none();
 
         for m in merge(messages) {
             let when = sane(m.date);
@@ -208,11 +268,17 @@ impl Book {
                 .filter_map(|f| Some((normalize(&f.address)?, f.name.as_deref())))
                 .collect();
             let by_owner = from.iter().any(|(a, _)| rules.is_own(a));
-            if m.is_bulk() {
+            let written = m.sent || by_owner;
+            // what the owner wrote stays contact also when a copy came back through a list
+            if if written {
+                m.is_automatic()
+            } else {
+                m.is_bulk()
+            } {
                 continue;
             }
             let mut with: Vec<(String, Direction)> = Vec::new();
-            if m.sent || by_owner {
+            if written {
                 if m.sent && !by_owner {
                     undeclared.extend(from.iter().map(|(a, _)| a.clone()));
                 }
@@ -225,19 +291,26 @@ impl Book {
                     if rules.is_own(&address) {
                         continue;
                     }
-                    if rules.is_person(&address) {
-                        spellings.add(&address, r.name.as_deref(), when);
-                        targets.insert(address.clone());
+                    match why(&address) {
+                        None => {
+                            spellings.add(&address, r.name.as_deref(), when);
+                            targets.insert(address.clone());
+                        }
+                        Some(reason) => {
+                            kept_out.insert(address.clone(), reason);
+                        }
                     }
                     others.insert(address);
                 }
                 if others.len() <= rules.mass {
                     creating.extend(targets.iter().cloned());
+                } else {
+                    among_many.extend(targets.iter().cloned());
                 }
                 with.extend(targets.into_iter().map(|a| (a, Direction::Sent)));
             } else {
                 for (address, name) in from {
-                    if rules.is_person(&address) {
+                    if is_person(&address) {
                         spellings.add(&address, name, when);
                         senders.insert(address.clone());
                         if !with.iter().any(|(a, _)| *a == address) {
@@ -292,9 +365,13 @@ impl Book {
             let mass = others.len() > rules.mass;
             let mut with: Vec<(String, Direction)> = Vec::new();
             for (address, name) in &present {
-                if rules.is_person(address) && !with.iter().any(|(a, _)| a == address) {
+                if let Some(reason) = why(address).filter(|_| !rules.is_own(address)) {
+                    kept_out.insert(address.clone(), reason);
+                } else if !rules.is_own(address) && !with.iter().any(|(a, _)| a == address) {
                     spellings.add(address, *name, when);
-                    if !mass {
+                    if mass {
+                        among_many.insert(address.clone());
+                    } else {
                         creating.insert(address.clone());
                     }
                     with.push((address.clone(), Direction::Met));
@@ -316,7 +393,7 @@ impl Book {
             join.id(address);
         }
         for group in &rules.same {
-            let group: Vec<&String> = group.iter().filter(|a| rules.is_person(a)).collect();
+            let group: Vec<&String> = group.iter().filter(|a| is_person(a)).collect();
             for a in group.iter().skip(1) {
                 join.join(group[0], a);
             }
@@ -327,7 +404,7 @@ impl Book {
                 c.emails
                     .iter()
                     .filter_map(|a| normalize(a))
-                    .filter(|a| rules.is_person(a))
+                    .filter(|a| is_person(a))
                     .collect()
             })
             .collect();
@@ -505,11 +582,22 @@ impl Book {
             })
             .collect();
 
+        for address in among_many {
+            if !of_address.contains_key(address.as_str()) {
+                kept_out.insert(address, Reason::Mass);
+            }
+        }
+        let left_out = kept_out
+            .into_iter()
+            .map(|(address, reason)| LeftOut { address, reason })
+            .collect();
+
         let suggestions = suggest(&persons, &senders, &of_address, &spellings, now);
         Book {
             persons,
             organisations,
             suggestions,
+            left_out,
             undeclared_own: undeclared.into_iter().collect(),
         }
     }

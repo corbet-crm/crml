@@ -4,7 +4,7 @@
 //! The fixed rules: whose address is the owner's, which is no person, which domain names no organisation.
 
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 const BUILTIN: &str = include_str!("builtin.toml");
 
@@ -21,6 +21,8 @@ pub struct RulesConfig {
     pub same: Vec<Vec<String>>,
     pub roles: Vec<String>,
     pub relays: Vec<String>,
+    /// Addresses that are persons whatever the lists say.
+    pub people: Vec<String>,
     /// Further addresses that are no person (`*` allowed).
     pub not_people: Vec<String>,
     pub private_providers: Vec<String>,
@@ -46,11 +48,30 @@ impl std::fmt::Display for RulesError {
 
 impl std::error::Error for RulesError {}
 
+/// The rule that kept an address from being a person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reason {
+    /// The address of a mailing list.
+    List,
+    /// A function in front of the @.
+    Role,
+    /// An address that passes mail on for somebody else.
+    Relay,
+    /// Declared as no person.
+    Pattern,
+    /// Only ever among more people than the limit.
+    Mass,
+}
+
 #[derive(Debug, Clone)]
 pub struct Rules {
     own: BTreeSet<String>,
     pub(crate) same: Vec<Vec<String>>,
+    people: BTreeSet<String>,
+    builtin_roles: Vec<String>,
+    builtin_relays: Vec<String>,
     roles: Vec<String>,
+    relays: Vec<String>,
     patterns: Vec<String>,
     providers: BTreeSet<String>,
     pub(crate) mass: usize,
@@ -112,7 +133,7 @@ impl Rules {
         };
         let address = |a: &String| {
             normalize(a).ok_or(RulesError(
-                "a declared address (own or same) is not an address",
+                "a declared address (own, same or people) is not an address",
             ))
         };
         let mut own = BTreeSet::new();
@@ -124,18 +145,21 @@ impl Rules {
             .iter()
             .map(|g| g.iter().map(address).collect::<Result<Vec<_>, _>>())
             .collect::<Result<Vec<_>, _>>()?;
-        let mut roles = lists.roles;
-        roles.extend(lower(&config.roles));
-        let mut patterns = lists.relays;
-        patterns.extend(lower(&config.relays));
-        patterns.extend(lower(&config.not_people));
+        let mut people = BTreeSet::new();
+        for a in &config.people {
+            people.insert(base(&address(a)?));
+        }
         let mut providers: BTreeSet<String> = lists.private_providers.into_iter().collect();
         providers.extend(lower(&config.private_providers));
         Ok(Rules {
             own,
             same,
-            roles,
-            patterns,
+            people,
+            builtin_roles: lists.roles,
+            builtin_relays: lists.relays,
+            roles: lower(&config.roles),
+            relays: lower(&config.relays),
+            patterns: lower(&config.not_people),
             providers,
             mass: config.mass.unwrap_or(MASS),
         })
@@ -146,17 +170,41 @@ impl Rules {
         self.own.contains(&base(address))
     }
 
-    /// Takes a normalized address: could it be a person who is not the owner?
-    pub fn is_person(&self, address: &str) -> bool {
-        if self.is_own(address) {
-            return false;
+    /// Why an address that is not the owner's is no person, `None` when it is one. `lists` are the list ids
+    /// seen, `carded` the addresses one human being has on an address book card: such a card outweighs the
+    /// built-in lists, not what the configuration declares. Takes normalized values.
+    pub(crate) fn kept_out(
+        &self,
+        address: &str,
+        lists: &HashSet<String>,
+        carded: &HashSet<String>,
+    ) -> Option<Reason> {
+        if self.people.contains(&base(address)) {
+            return None;
         }
-        let Some((local, _)) = address.rsplit_once('@') else {
-            return false;
+        let Some((local, domain)) = address.rsplit_once('@') else {
+            return Some(Reason::Pattern);
         };
         let local = local.split_once('+').map_or(local, |(l, _)| l);
-        !self.roles.iter().any(|p| matches(p, local))
-            && !self.patterns.iter().any(|p| matches(p, address))
+        let role = |list: &[String]| list.iter().any(|p| matches(p, local));
+        let whole = |list: &[String]| list.iter().any(|p| matches(p, address));
+        if !lists.is_empty() && lists.contains(&format!("{local}.{domain}")) {
+            Some(Reason::List)
+        } else if role(&self.roles) {
+            Some(Reason::Role)
+        } else if whole(&self.relays) {
+            Some(Reason::Relay)
+        } else if whole(&self.patterns) {
+            Some(Reason::Pattern)
+        } else if carded.contains(address) {
+            None
+        } else if role(&self.builtin_roles) {
+            Some(Reason::Role)
+        } else if whole(&self.builtin_relays) {
+            Some(Reason::Relay)
+        } else {
+            None
+        }
     }
 
     /// The registrable domain of an address, unless it is a private provider's.

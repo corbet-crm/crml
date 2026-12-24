@@ -186,14 +186,14 @@ fn roles_relays_and_declared_patterns_are_no_persons() {
 
 #[test]
 fn bulk_mail_is_no_contact() {
-    let base = |id: &str| sent(id, "2025-01-01", &["ann@example.com"]);
+    let base = |id: &str| mail(id, "2025-01-01", "ann@example.com", &["me@example.org"]);
     let mut list = base("1");
-    list.list_id = true;
+    list.list_id = Some("news.example.com".into());
     let mut unsubscribe = base("2");
     unsubscribe.list_unsubscribe = true;
     let mut precedence = base("3");
     precedence.precedence = Some("Junk".into());
-    let mut auto = base("4");
+    let mut auto = sent("4", "2025-01-01", &["ann@example.com"]);
     auto.auto_submitted = Some("auto-replied".into());
     let mut by_hand = sent("5", "2025-03-01", &["ann@example.com"]);
     by_hand.auto_submitted = Some("no".into());
@@ -202,7 +202,7 @@ fn bulk_mail_is_no_contact() {
         config(),
         mails(vec![list, unsubscribe, precedence, auto, by_hand]),
     );
-    assert_eq!(b.persons[0].sent, 1);
+    assert_eq!((b.persons[0].sent, b.persons[0].received), (1, 0));
     assert_eq!(b.persons[0].first, time::parse("2025-03-01"));
 }
 
@@ -268,11 +268,7 @@ fn declared_pairs_and_one_card_make_one_person_with_three_addresses() {
         sent("1", "2025-01-01", &["jo@example.com", "jo@example.net"]),
         mail("2", "2025-04-01", "jo@old.example", &["me@example.org"]),
     ]);
-    input.cards = vec![card(
-        "1",
-        "Jo Long",
-        &["jo@example.net", "jo@old.example", "info@old.example"],
-    )];
+    input.cards = vec![card("1", "Jo Long", &["jo@example.net", "jo@old.example"])];
     let b = book(c, input);
     assert_eq!(b.persons.len(), 1);
     let jo = &b.persons[0];
@@ -391,4 +387,171 @@ fn a_declared_entry_that_is_no_address_is_refused_without_echoing_it() {
     c.own.push("secretname".into());
     let error = Rules::new(&c).unwrap_err().to_string();
     assert!(!error.contains("secretname"));
+}
+
+fn reasons(book: &Book) -> Vec<(&str, Reason)> {
+    book.left_out
+        .iter()
+        .map(|l| (l.address.as_str(), l.reason))
+        .collect()
+}
+
+#[test]
+fn a_mailing_list_is_no_person() {
+    let mut post = mail(
+        "1",
+        "2025-01-01",
+        "ann@example.com",
+        &["club@lists.example.org.test"],
+    );
+    post.list_id = Some("The Club <Club.lists.example.org.test>".into());
+    let b = book(
+        config(),
+        mails(vec![
+            post,
+            sent(
+                "2",
+                "2025-01-02",
+                &["CLUB@lists.example.org.test", "ann@example.com"],
+            ),
+        ]),
+    );
+    assert_eq!(ids(&b), ["ann@example.com"]);
+    assert_eq!(reasons(&b), [("club@lists.example.org.test", Reason::List)]);
+}
+
+#[test]
+fn the_owners_mail_stays_contact_when_a_copy_came_back_through_a_list() {
+    let mine = sent(
+        "1",
+        "2025-01-01",
+        &["club@lists.example.com", "ann@example.com"],
+    );
+    let mut copy = mine.clone();
+    copy.pointer.id = "1-copy".into();
+    copy.sent = false;
+    copy.list_id = Some("<club.lists.example.com>".into());
+    copy.list_unsubscribe = true;
+    copy.precedence = Some("list".into());
+    let b = book(config(), mails(vec![mine, copy]));
+    assert_eq!(ids(&b), ["ann@example.com"]);
+    assert_eq!(b.persons[0].sent, 1);
+}
+
+#[test]
+fn role_names_in_german_french_and_italian_and_more_relays() {
+    let out = [
+        "kundenservice@example.com",
+        "it-support-team@example.com",
+        "büro@example.com",
+        "zentrales.pruefamt@example.com",
+        "mathe-fachschaft@example.com",
+        "bewerbungen@example.com",
+        "serviceclient@example.com",
+        "segreteria.scuola@example.com",
+        "newsletter-unsubscribe@example.com",
+        "member-4711@example.com",
+    ];
+    let relayed = [
+        "a1@kontakt.mobile.de",
+        "a2@domaindiscreet.com",
+        "a3@mail.responsys.net",
+        "a4@x.oraclecloud.com",
+        "a5@support.example.com",
+    ];
+    let mut to: Vec<&str> = out.iter().chain(&relayed).copied().collect();
+    to.push("buerom@example.com");
+    let b = book(config(), mails(vec![sent("1", "2025-01-01", &to)]));
+    assert_eq!(ids(&b), ["buerom@example.com"]);
+    assert_eq!(
+        b.left_out
+            .iter()
+            .filter(|l| l.reason == Reason::Role)
+            .count(),
+        out.len()
+    );
+    assert_eq!(
+        b.left_out
+            .iter()
+            .filter(|l| l.reason == Reason::Relay)
+            .count(),
+        relayed.len()
+    );
+}
+
+#[test]
+fn declared_people_and_a_persons_card_outweigh_the_lists() {
+    let mut c = config();
+    c.people = vec!["Info@example.com".into()];
+    c.not_people = vec!["*@robots.example.com".into()];
+    let mut input = mails(vec![
+        sent(
+            "1",
+            "2025-01-01",
+            &[
+                "info@example.com",
+                "mail@jane-doe.example",
+                "office@firm.example",
+                "kontakt@bo.example",
+                "info@robots.example.com",
+            ],
+        ),
+        mail(
+            "2",
+            "2025-01-02",
+            "mail@jane-doe.example",
+            &["me@example.org"],
+        ),
+    ]);
+    let mut shop = card("3", "A Shop", &["kontakt@bo.example"]);
+    shop.individual = false;
+    input.cards = vec![
+        card("1", "Jane Doe", &["mail@jane-doe.example"]),
+        // one address on the cards of two people is nobody's own
+        card("2", "Cy One", &["office@firm.example"]),
+        card("4", "Di Two", &["office@firm.example"]),
+        shop,
+        // a card does not outweigh what the configuration says
+        card("5", "Robot", &["info@robots.example.com"]),
+    ];
+    let b = book(c, input);
+    assert_eq!(ids(&b), ["info@example.com", "mail@jane-doe.example"]);
+    assert_eq!((b.persons[1].sent, b.persons[1].received), (1, 1));
+    assert_eq!(
+        reasons(&b),
+        [
+            ("info@robots.example.com", Reason::Pattern),
+            ("kontakt@bo.example", Reason::Role),
+            ("office@firm.example", Reason::Role),
+        ]
+    );
+}
+
+#[test]
+fn only_what_was_written_to_or_met_is_listed_as_left_out() {
+    let many: Vec<String> = (0..21).map(|i| format!("p{i:02}@example.com")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    let mut input = mails(vec![
+        sent("1", "2025-01-01", &many),
+        sent("2", "2025-02-01", &["p00@example.com"]),
+        mail(
+            "3",
+            "2025-02-01",
+            "noreply@example.com",
+            &["me@example.org"],
+        ),
+    ]);
+    input.events = vec![event(
+        "1",
+        "2025-01-01",
+        &["me@example.org", "info@example.net"],
+    )];
+    let b = book(config(), input);
+    assert_eq!(b.left_out.len(), 21);
+    assert_eq!(reasons(&b)[0], ("info@example.net", Reason::Role));
+    assert!(
+        b.left_out[1..]
+            .iter()
+            .all(|l| l.reason == Reason::Mass && l.address != "p00@example.com")
+    );
 }

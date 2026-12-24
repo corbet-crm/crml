@@ -40,7 +40,8 @@ pub struct Message {
     pub recipients: Vec<Mailbox>,
     /// The source says the owner wrote it. A message from a declared own address counts as written too.
     pub sent: bool,
-    pub list_id: bool,
+    /// The `List-Id` header, with or without its angle brackets.
+    pub list_id: Option<String>,
     pub list_unsubscribe: bool,
     pub precedence: Option<String>,
     pub auto_submitted: Option<String>,
@@ -50,13 +51,21 @@ impl Message {
     /// Mail that says it went to many or was written by a machine.
     pub fn is_bulk(&self) -> bool {
         let word = |v: &Option<String>| v.as_deref().map(|v| v.trim().to_ascii_lowercase());
-        self.list_id
+        self.list_id.is_some()
             || self.list_unsubscribe
             || matches!(
                 word(&self.precedence).as_deref(),
                 Some("bulk" | "list" | "junk")
             )
-            || word(&self.auto_submitted).is_some_and(|v| !v.is_empty() && !v.starts_with("no"))
+            || self.is_automatic()
+    }
+
+    /// Mail that says a machine wrote it.
+    pub fn is_automatic(&self) -> bool {
+        self.auto_submitted.as_deref().is_some_and(|v| {
+            let v = v.trim().to_ascii_lowercase();
+            !v.is_empty() && !v.starts_with("no")
+        })
     }
 }
 

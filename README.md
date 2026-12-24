@@ -29,8 +29,11 @@ assert_eq!(book.persons[0].sent, 1);
 |---|---|
 | Who becomes a person | somebody the owner wrote to, or met in an event with both in it. Received mail alone creates nobody, but counts for a person who exists. An address book card alone is no contact |
 | Own addresses | declared, with every plus form; never a person. A message from one of them, or one the source calls sent, is written by the owner |
-| Not a person | role names in front of the @ (info, support, noreply, sales, ...), relay addresses of marketplaces and ticket systems, declared patterns. Built-in lists in `src/builtin.toml`, each extendable |
-| Bulk mail | List-Id, List-Unsubscribe, Precedence bulk/list/junk, Auto-Submitted other than `no`: never counts as contact |
+| Not a person | role names in front of the @ (info, support, noreply, sales, ...; English, German, French, Italian), relay addresses of marketplaces and ticket systems, declared patterns. Built-in lists in `src/builtin.toml`, each extendable |
+| Mailing lists | an address whose "@" replaced by "." is a List-Id seen anywhere in the input is a list, never a person |
+| Way out | an address declared under `people` is a person whatever the lists say. An address on the address book card of one human being outweighs the built-in lists, not what is declared; one that cards of different names share does not |
+| Left out | `Book::left_out`: every address written to or met that a rule kept out, with the rule |
+| Bulk mail | List-Id, List-Unsubscribe, Precedence bulk/list/junk, Auto-Submitted other than `no`: never counts as contact. For mail the owner wrote only Auto-Submitted does: a copy that came back through a list does not erase it |
 | Mass mail | a message or event with more than 20 other people creates nobody (declared: `mass`) |
 | Events | cancelled, declined (by either side) and future events are no contact |
 | Organisation | the registrable domain, never for private providers; its name from the address book |
