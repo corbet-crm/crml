@@ -35,7 +35,7 @@ assert_eq!(book.persons[0].sent, 1);
 | Left out | `Book::left_out`: every address written to or met that a rule kept out, with the rule |
 | Bulk mail | List-Id, List-Unsubscribe, Precedence bulk/list/junk, Auto-Submitted other than `no`: never counts as contact. For mail the owner wrote only Auto-Submitted does: a copy that came back through a list does not erase it |
 | Mass mail | a message or event with more than 20 other people creates nobody (declared: `mass`) |
-| Events | cancelled, declined (by either side) and future events are no contact. An invitation the owner has not answered is none either: a meeting counts when the owner organises it, has accepted it or may attend, or when the event keeps no answer of the owner |
+| Events | cancelled, declined (by either side) and future events are no contact. An invitation the owner has not answered is none either: a meeting counts when the owner organises it, has accepted it or may attend, or when the event names no organiser |
 | Organisation | the registrable domain, never for private providers; its name from the address book |
 | Same person | declared groups, or one address book card of a person with both addresses. The same full name on two addresses is only a suggestion |
 | Names | quoted and encoded names are decoded; the address book card wins, else the most frequent spelling of the last two years, then the longest |
