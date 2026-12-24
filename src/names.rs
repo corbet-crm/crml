@@ -5,6 +5,7 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
+use encoding_rs::Encoding;
 use std::collections::BTreeMap;
 
 const RECENT: i64 = 2 * 365 * 86_400;
@@ -26,37 +27,52 @@ pub fn clean(raw: &str) -> Option<String> {
     (!text.is_empty() && !text.contains('@')).then_some(text)
 }
 
-/// RFC 2047 encoded words; what cannot be read stays as it is.
+/// RFC 2047 encoded words; what cannot be read stays as it is. Neighbouring words of one character set are
+/// joined before they are decoded: one character may be split between them.
 fn decode_words(text: &str) -> String {
     let mut out = String::new();
+    let mut pending: Option<(&'static Encoding, Vec<u8>)> = None;
+    let flush = |pending: &mut Option<(&'static Encoding, Vec<u8>)>, out: &mut String| {
+        if let Some((encoding, bytes)) = pending.take() {
+            out.push_str(&encoding.decode(&bytes).0);
+        }
+    };
     let mut rest = text;
-    let mut after_word = false;
     while let Some(start) = rest.find("=?") {
         let (before, word) = rest.split_at(start);
         match decode_word(word) {
-            Some((decoded, length)) => {
+            Some((encoding, bytes, length)) => {
                 // white space between two encoded words is not part of the text
-                if !(after_word && before.trim().is_empty()) {
-                    out.push_str(before);
+                match &mut pending {
+                    Some((last, joined)) if before.trim().is_empty() && *last == encoding => {
+                        joined.extend(bytes);
+                    }
+                    other => {
+                        let neighbour = other.is_some() && before.trim().is_empty();
+                        flush(other, &mut out);
+                        if !neighbour {
+                            out.push_str(before);
+                        }
+                        *other = Some((encoding, bytes));
+                    }
                 }
-                out.push_str(&decoded);
                 rest = &word[length..];
-                after_word = true;
             }
             None => {
+                flush(&mut pending, &mut out);
                 out.push_str(before);
                 out.push_str("=?");
                 rest = &word[2..];
-                after_word = false;
             }
         }
     }
+    flush(&mut pending, &mut out);
     out.push_str(rest);
     out
 }
 
-/// One `=?charset?B|Q?text?=` at the start of `word`, and how many bytes it took.
-fn decode_word(word: &str) -> Option<(String, usize)> {
+/// One `=?charset?B|Q?text?=` at the start of `word`: its character set, its bytes and how much it took.
+fn decode_word(word: &str) -> Option<(&'static Encoding, Vec<u8>, usize)> {
     let body = word.strip_prefix("=?")?;
     let (charset, body) = body.split_once('?')?;
     let (how, body) = body.split_once('?')?;
@@ -68,9 +84,9 @@ fn decode_word(word: &str) -> Option<(String, usize)> {
         "Q" | "q" => quoted(data),
         _ => return None,
     };
-    let encoding = encoding_rs::Encoding::for_label(charset.as_bytes())?;
+    let encoding = Encoding::for_label(charset.as_bytes())?;
     let length = word.len() - body.len() + end + 2;
-    Some((encoding.decode(&bytes).0.into_owned(), length))
+    Some((encoding, bytes, length))
 }
 
 fn quoted(data: &str) -> Vec<u8> {
@@ -138,6 +154,23 @@ mod tests {
         assert_eq!(clean("'jane@example.org'"), None);
         assert_eq!(clean("=?nope?Q?x?="), Some("=?nope?Q?x?=".into()));
         assert_eq!(clean("=?"), Some("=?".into()));
+    }
+
+    #[test]
+    fn a_character_split_between_two_words_stays_whole() {
+        // the two bytes of one letter, one in each word
+        assert_eq!(
+            clean("=?utf-8?Q?J=C3?= =?UTF-8?Q?=B6rg?=").as_deref(),
+            Some("Jörg")
+        );
+        assert_eq!(
+            clean("=?utf-8?B?SsM=?=\r\n =?utf-8?B?tnJn?=").as_deref(),
+            Some("Jörg")
+        );
+        assert_eq!(
+            clean("=?utf-8?Q?J=C3=B6rg?= X =?utf-8?Q?K?=").as_deref(),
+            Some("Jörg X K")
+        );
     }
 
     #[test]
