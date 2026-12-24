@@ -5,13 +5,16 @@
 //! cards by fixed rules. No input, no output, nothing stored: a source turns what it reads into an [`Input`],
 //! [`Book::build`] answers. The same input gives the same book, in whatever order it arrives.
 
+#![forbid(unsafe_code)]
+
+mod answers;
 mod book;
 pub mod names;
 mod rules;
 pub mod time;
 mod types;
 
-pub use book::{Book, LeftOut, Organisation, Person, PersonAddress, Suggestion};
+pub use answers::{Book, LeftOut, Organisation, Person, PersonAddress, Suggestion};
 pub use rules::{Reason, Rules, RulesConfig, RulesError};
 pub use types::*;
 
