@@ -1,0 +1,394 @@
+// SPDX-FileCopyrightText: 2026 Julian Y. Richard Corbet
+// SPDX-License-Identifier: LGPL-3.0-only WITH LGPL-3.0-linking-exception
+
+//! One test for every rule and every trap.
+
+use crml::*;
+
+fn now() -> i64 {
+    time::parse("2026-06-01").unwrap()
+}
+
+fn config() -> RulesConfig {
+    RulesConfig {
+        own: vec!["Me@example.org".into(), "owner@example.net".into()],
+        ..RulesConfig::default()
+    }
+}
+
+fn book(config: RulesConfig, input: Input) -> Book {
+    Book::build(input, &Rules::new(&config).unwrap(), now())
+}
+
+fn boxes(list: &[&str]) -> Vec<Mailbox> {
+    list.iter().map(|a| Mailbox::new(None, a)).collect()
+}
+
+fn mail(id: &str, date: &str, from: &str, to: &[&str]) -> Message {
+    Message {
+        pointer: Pointer {
+            source: "s".into(),
+            id: id.into(),
+            message_id: Some(format!("{id}@example.org")),
+        },
+        date: time::parse(date),
+        from: boxes(&[from]),
+        recipients: boxes(to),
+        ..Message::default()
+    }
+}
+
+fn sent(id: &str, date: &str, to: &[&str]) -> Message {
+    mail(id, date, "me@example.org", to)
+}
+
+fn event(id: &str, date: &str, who: &[&str]) -> Event {
+    Event {
+        pointer: Pointer {
+            source: "c".into(),
+            id: id.into(),
+            message_id: Some(format!("uid-{id}")),
+        },
+        start: time::parse(date),
+        participants: who
+            .iter()
+            .map(|a| Participant {
+                mailbox: Mailbox::new(None, a),
+                declined: false,
+            })
+            .collect(),
+        cancelled: false,
+    }
+}
+
+fn card(id: &str, name: &str, emails: &[&str]) -> Card {
+    Card {
+        pointer: Pointer {
+            source: "a".into(),
+            id: id.into(),
+            message_id: None,
+        },
+        individual: true,
+        name: Some(name.into()),
+        emails: emails.iter().map(|e| (*e).into()).collect(),
+        ..Card::default()
+    }
+}
+
+fn mails(messages: Vec<Message>) -> Input {
+    Input {
+        messages,
+        ..Input::default()
+    }
+}
+
+fn ids(book: &Book) -> Vec<&str> {
+    book.persons.iter().map(|p| p.id.as_str()).collect()
+}
+
+#[test]
+fn received_mail_alone_creates_nobody_but_counts_for_a_person_who_exists() {
+    let b = book(
+        config(),
+        mails(vec![
+            mail(
+                "1",
+                "2025-01-01",
+                "stranger@example.com",
+                &["me@example.org"],
+            ),
+            mail("2", "2025-01-02", "ann@example.com", &["me@example.org"]),
+            sent("3", "2025-01-03", &["ann@example.com"]),
+        ]),
+    );
+    assert_eq!(ids(&b), ["ann@example.com"]);
+    let ann = &b.persons[0];
+    assert_eq!((ann.sent, ann.received), (1, 1));
+    assert_eq!(ann.first, time::parse("2025-01-02"));
+    assert_eq!(ann.last, time::parse("2025-01-03"));
+}
+
+#[test]
+fn the_owner_is_never_a_person_in_any_spelling() {
+    let b = book(
+        config(),
+        mails(vec![
+            sent(
+                "1",
+                "2025-01-01",
+                &[
+                    "me@example.org",
+                    "ME+notes@Example.org",
+                    "owner+x@example.net",
+                    "bo@example.com",
+                ],
+            ),
+            mail(
+                "2",
+                "2025-01-02",
+                "me+list@example.org",
+                &["me@example.org"],
+            ),
+        ]),
+    );
+    assert_eq!(ids(&b), ["bo@example.com"]);
+}
+
+#[test]
+fn a_meeting_creates_a_person_only_with_both_in_it_and_taking_place() {
+    let mut cancelled = event("2", "2025-02-02", &["me@example.org", "cy@example.com"]);
+    cancelled.cancelled = true;
+    let mut declined = event("3", "2025-02-03", &["me@example.org", "di@example.com"]);
+    declined.participants[1].declined = true;
+    let mut not_going = event("4", "2025-02-04", &["me@example.org", "ed@example.com"]);
+    not_going.participants[0].declined = true;
+    let input = Input {
+        events: vec![
+            event("1", "2025-02-01", &["Me+cal@example.org", "bo@example.com"]),
+            cancelled,
+            declined,
+            not_going,
+            event("5", "2025-02-05", &["fay@example.com", "gil@example.com"]),
+            event("6", "2027-01-01", &["me@example.org", "hal@example.com"]),
+        ],
+        ..Input::default()
+    };
+    let b = book(config(), input);
+    assert_eq!(ids(&b), ["bo@example.com"]);
+    assert_eq!(b.persons[0].meetings, 1);
+}
+
+#[test]
+fn roles_relays_and_declared_patterns_are_no_persons() {
+    let mut c = config();
+    c.not_people = vec!["*@robots.example.com".into()];
+    c.roles = vec!["frontdesk".into()];
+    let b = book(
+        c,
+        mails(vec![sent(
+            "1",
+            "2025-01-01",
+            &[
+                "info@example.com",
+                "Support+42@example.com",
+                "noreply@example.com",
+                "shop-noreply@example.com",
+                "abc123@marketplace.amazon.de",
+                "reply+xyz@reply.github.com",
+                "a@robots.example.com",
+                "frontdesk@example.com",
+                "infos.smith@example.com",
+            ],
+        )]),
+    );
+    assert_eq!(ids(&b), ["infos.smith@example.com"]);
+}
+
+#[test]
+fn bulk_mail_is_no_contact() {
+    let base = |id: &str| sent(id, "2025-01-01", &["ann@example.com"]);
+    let mut list = base("1");
+    list.list_id = true;
+    let mut unsubscribe = base("2");
+    unsubscribe.list_unsubscribe = true;
+    let mut precedence = base("3");
+    precedence.precedence = Some("Junk".into());
+    let mut auto = base("4");
+    auto.auto_submitted = Some("auto-replied".into());
+    let mut by_hand = sent("5", "2025-03-01", &["ann@example.com"]);
+    by_hand.auto_submitted = Some("no".into());
+    by_hand.precedence = Some("first-class".into());
+    let b = book(
+        config(),
+        mails(vec![list, unsubscribe, precedence, auto, by_hand]),
+    );
+    assert_eq!(b.persons[0].sent, 1);
+    assert_eq!(b.persons[0].first, time::parse("2025-03-01"));
+}
+
+#[test]
+fn mail_to_more_than_twenty_creates_nobody_but_counts() {
+    let many: Vec<String> = (0..21).map(|i| format!("p{i}@example.com")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    let mass = sent("1", "2025-01-01", &many);
+    assert!(book(config(), mails(vec![mass.clone()])).persons.is_empty());
+    assert_eq!(
+        book(config(), mails(vec![sent("2", "2025-01-01", &many[..20])]))
+            .persons
+            .len(),
+        20
+    );
+    let b = book(
+        config(),
+        mails(vec![mass, sent("3", "2025-02-01", &["p1@example.com"])]),
+    );
+    assert_eq!(ids(&b), ["p1@example.com"]);
+    assert_eq!(b.persons[0].sent, 2);
+    let mut c = config();
+    c.mass = Some(1);
+    assert!(
+        book(c, mails(vec![sent("4", "2025-01-01", &many[..2])]))
+            .persons
+            .is_empty()
+    );
+}
+
+#[test]
+fn organisations_come_from_the_registrable_domain_and_never_from_a_provider() {
+    let mut c = config();
+    c.private_providers = vec!["mail.example".into()];
+    let mut work = card("1", "Ann", &["ann@sales.example.co.uk"]);
+    work.organisation = Some("Example Ltd".into());
+    let mut input = mails(vec![sent(
+        "1",
+        "2025-01-01",
+        &[
+            "ann@sales.example.co.uk",
+            "bo@example.co.uk",
+            "cy@gmail.com",
+            "di@mail.example",
+        ],
+    )]);
+    input.cards = vec![work];
+    let b = book(c, input);
+    assert_eq!(b.organisations.len(), 1);
+    assert_eq!(b.organisations[0].domain, "example.co.uk");
+    assert_eq!(b.organisations[0].name.as_deref(), Some("Example Ltd"));
+    assert_eq!(
+        b.organisations[0].people,
+        ["ann@sales.example.co.uk", "bo@example.co.uk"]
+    );
+}
+
+#[test]
+fn declared_pairs_and_one_card_make_one_person_with_three_addresses() {
+    let mut c = config();
+    c.same = vec![vec!["jo@example.com".into(), "JO@example.net".into()]];
+    let mut input = mails(vec![
+        sent("1", "2025-01-01", &["jo@example.com", "jo@example.net"]),
+        mail("2", "2025-04-01", "jo@old.example", &["me@example.org"]),
+    ]);
+    input.cards = vec![card(
+        "1",
+        "Jo Long",
+        &["jo@example.net", "jo@old.example", "info@old.example"],
+    )];
+    let b = book(c, input);
+    assert_eq!(b.persons.len(), 1);
+    let jo = &b.persons[0];
+    assert_eq!(jo.name.as_deref(), Some("Jo Long"));
+    let addresses: Vec<&str> = jo.addresses.iter().map(|a| a.address.as_str()).collect();
+    assert_eq!(
+        addresses,
+        ["jo@old.example", "jo@example.com", "jo@example.net"]
+    );
+    // one mail to two of the addresses is one contact
+    assert_eq!((jo.sent, jo.received), (1, 1));
+    assert_eq!(jo.timeline[1].who, ["jo@example.com", "jo@example.net"]);
+}
+
+#[test]
+fn a_group_card_joins_nothing_and_a_card_alone_is_no_contact() {
+    let mut group = card("1", "Board", &["ann@example.com", "bo@example.com"]);
+    group.individual = false;
+    let mut input = mails(vec![sent(
+        "1",
+        "2025-01-01",
+        &["ann@example.com", "bo@example.com"],
+    )]);
+    input.cards = vec![group, card("2", "Nobody Yet", &["new@example.com"])];
+    assert_eq!(
+        ids(&book(config(), input)),
+        ["ann@example.com", "bo@example.com"]
+    );
+}
+
+#[test]
+fn the_same_full_name_is_only_a_suggestion() {
+    let named = |id: &str, from: &str, name: &str| {
+        let mut m = mail(id, "2025-01-01", from, &["me@example.org"]);
+        m.from[0].name = Some(name.into());
+        m
+    };
+    let mut to_two = sent("1", "2025-01-01", &[]);
+    to_two.recipients = vec![
+        Mailbox::new(Some("Sam Park"), "sam@example.com"),
+        Mailbox::new(Some("\"Park, Sam\""), "sam.park@example.net"),
+        Mailbox::new(Some("Kim"), "kim@example.com"),
+        Mailbox::new(Some("Kim"), "kim@example.net"),
+    ];
+    let b = book(
+        config(),
+        mails(vec![
+            to_two,
+            named("2", "s.park@example.org.test", "sam  park"),
+            named("3", "x@example.com", "Other One"),
+        ]),
+    );
+    assert_eq!(b.persons.len(), 4, "two people with one name stay two");
+    assert_eq!(b.suggestions.len(), 1);
+    assert_eq!(
+        b.suggestions[0].addresses,
+        [
+            "s.park@example.org.test",
+            "sam.park@example.net",
+            "sam@example.com"
+        ]
+    );
+}
+
+#[test]
+fn addresses_compare_without_case_and_a_broken_date_still_counts() {
+    let mut broken = sent("2", "not a date", &["ANN@Example.com"]);
+    broken.date = None;
+    let future = sent("3", "2090-01-01", &["ann@example.com"]);
+    let mut c = config();
+    c.own = vec!["ME@EXAMPLE.ORG".into()];
+    let b = book(
+        c,
+        mails(vec![
+            sent("1", "2025-01-01", &["Ann@EXAMPLE.com"]),
+            broken,
+            future,
+        ]),
+    );
+    let ann = &b.persons[0];
+    assert_eq!(ann.sent, 3);
+    assert_eq!(ann.first, ann.last);
+    assert_eq!(ann.last, time::parse("2025-01-01"));
+    assert_eq!(ann.timeline[0].when, time::parse("2025-01-01"));
+    assert_eq!(ann.timeline[2].when, None);
+}
+
+#[test]
+fn one_mail_read_twice_is_one_contact() {
+    let mut copy = sent("9", "2025-01-01", &["ann@example.com"]);
+    copy.pointer = Pointer {
+        source: "other".into(),
+        id: "x".into(),
+        message_id: Some("1@example.org".into()),
+    };
+    let b = book(
+        config(),
+        mails(vec![copy, sent("1", "2025-01-01", &["ann@example.com"])]),
+    );
+    assert_eq!(b.persons[0].sent, 1);
+    assert_eq!(b.persons[0].timeline[0].pointer.source, "other");
+}
+
+#[test]
+fn a_sent_folder_from_an_undeclared_address_is_reported() {
+    let mut m = mail("1", "2025-01-01", "alias@example.org", &["ann@example.com"]);
+    m.sent = true;
+    let b = book(config(), mails(vec![m]));
+    assert_eq!(b.undeclared_own, ["alias@example.org"]);
+    assert_eq!(b.persons[0].sent, 1);
+}
+
+#[test]
+fn a_declared_entry_that_is_no_address_is_refused_without_echoing_it() {
+    let mut c = config();
+    c.own.push("secretname".into());
+    let error = Rules::new(&c).unwrap_err().to_string();
+    assert!(!error.contains("secretname"));
+}

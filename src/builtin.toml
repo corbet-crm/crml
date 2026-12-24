@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 Julian Y. Richard Corbet
+# SPDX-License-Identifier: LGPL-3.0-only WITH LGPL-3.0-linking-exception
+#
+# The built-in lists. `*` stands for any run of characters. A configuration can only add to them.
+
+# The part in front of the @ (without a plus part) of addresses that are a function, not a person.
+roles = [
+  "abuse", "accounts", "accounting", "admin", "administrator", "alert", "alerts", "billing", "bounce",
+  "bounces", "bounce-*", "careers", "contact", "customercare", "customerservice", "customer-service",
+  "daemon", "do-not-reply", "donotreply", "do_not_reply", "enquiries", "feedback", "finance", "hello",
+  "help", "helpdesk", "hr", "info", "inquiries", "invoice", "invoices", "jobs", "legal", "mail",
+  "mailer", "mailer-daemon", "marketing", "news", "newsletter", "newsletters", "no-reply", "noreply",
+  "no_reply", "noreply-*", "*-noreply", "*-no-reply", "notification", "notifications", "notify",
+  "office", "orders", "postmaster", "press", "privacy", "reception", "recruiting", "reply", "root",
+  "sales", "security", "service", "shop", "support", "support-*", "team", "tickets", "unsubscribe",
+  "webmaster", "welcome",
+]
+
+# Whole addresses that pass mail on for somebody else (marketplaces, ticket systems, code forges).
+relays = [
+  "*@reply.github.com", "reply+*@*", "notifications@github.com",
+  "*@marketplace.amazon.*", "*@members.ebay.*", "*@reply.ebay.*",
+  "*@messaging.airbnb.com", "*@guest.airbnb.com", "*@guest.booking.com", "*@mchat.booking.com",
+  "*@reply.linkedin.com", "*@bounce.linkedin.com", "*@reply.facebook.com", "*@groups.facebook.com",
+  "*@mail.kleinanzeigen.de", "*@relay.kleinanzeigen.de", "*@ricardo.ch",
+  "*@*.zendesk.com", "*@*.freshdesk.com", "*@*.helpscout.net", "*@*.atlassian.net",
+  "*@googlegroups.com", "*@resource.calendar.google.com", "*@group.calendar.google.com",
+]
+
+# Mail providers anybody can have an address at: their domain names no organisation.
+private_providers = [
+  "gmail.com", "googlemail.com", "outlook.com", "outlook.de", "hotmail.com", "hotmail.de", "hotmail.ch",
+  "hotmail.fr", "hotmail.co.uk", "live.com", "live.de", "msn.com", "yahoo.com", "yahoo.de", "yahoo.fr",
+  "yahoo.co.uk", "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com",
+  "protonmail.ch", "pm.me", "gmx.de", "gmx.ch", "gmx.net", "gmx.at", "gmx.com", "web.de", "freenet.de",
+  "t-online.de", "bluewin.ch", "sunrise.ch", "hispeed.ch", "posteo.de", "mailbox.org", "fastmail.com",
+  "fastmail.fm", "tutanota.com", "tuta.io", "zoho.com", "mail.com", "mail.ru", "yandex.com", "yandex.ru",
+  "qq.com", "163.com", "126.com", "orange.fr", "wanadoo.fr", "free.fr", "laposte.net", "libero.it",
+  "comcast.net", "verizon.net", "att.net", "btinternet.com", "hey.com",
+]
