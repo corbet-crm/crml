@@ -14,16 +14,19 @@ roles = [
   # English (some are used in every language)
   "abuse", "accounts", "accounting", "admin", "administrator", "alert", "alerts", "billing", "careers",
   "contact", "customercare", "enquiries", "feedback", "finance", "hello", "help", "helpdesk", "hr",
-  "info", "inquiries", "invoice", "invoices", "jobs", "legal", "mail", "marketing", "news",
+  "info", "inquiries", "invoice", "invoices", "jobs", "legal", "mail", "mailings", "marketing", "news",
   "newsletter", "newsletters", "office", "orders", "postmaster", "press", "privacy", "reception",
   "recruiting", "root", "sales", "security", "*service*", "shop", "*support*", "team", "tickets",
-  "webmaster", "welcome",
+  "webmaster", "webshop", "welcome", "*-admin", "*-request",
 
   # German
-  "kunden*", "kontakt*", "buero", "büro", "sekretariat*", "dekanat*", "pruefungsamt*", "*pruefamt*",
+  "kunden*", "kontakt*", "buero", "büro", "dekanat*", "pruefungsamt*", "*pruefamt*",
   "prüfungsamt*", "fachschaft*", "*fachschaft", "bewerbung*", "rechnung*", "buchhaltung*",
   "bestellung*", "versand*", "vertrieb*", "redaktion*", "verwaltung*", "poststelle*", "presse*",
   "empfang", "zentrale", "hotline*", "anfrage*", "datenschutz*", "widerruf*", "termine", "mitglieder*",
+  # `kanzlei*` would take the surname Kanzleiter
+  "vorstand", "kanzlei", "kanzlei-*", "kanzlei.*", "kanzlei_*", "*praxis*", "*betreuung",
+  "infozentrum", "*sekretariat*", "*hochschulteam*", "*-institut",
 
   # French
   "accueil", "facturation", "commande*", "reservation*", "serviceclient*",

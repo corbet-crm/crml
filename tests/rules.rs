@@ -185,6 +185,52 @@ fn roles_relays_and_declared_patterns_are_no_persons() {
 }
 
 #[test]
+fn office_words_keep_offices_out_and_surnames_in() {
+    let offices = [
+        "vorstand",
+        "kanzlei",
+        "kanzlei-mueller",
+        "zahnarztpraxis",
+        "praxis.berg",
+        "mailings",
+        "chor-request",
+        "webshop",
+        "kinderbetreuung",
+        "infozentrum",
+        "verein-admin",
+        "das.sekretariat",
+        "unser-hochschulteam",
+        "max-planck-institut",
+    ];
+    let people = [
+        "j.kanzleiter",
+        "kanzleiter",
+        "kanzler",
+        "anna.vorstandt",
+        "admiraal",
+        "eve.request",
+        "bo.instituto",
+    ];
+    let all: Vec<String> = offices
+        .iter()
+        .chain(&people)
+        .map(|local| format!("{local}@example.com"))
+        .collect();
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    let messages = all
+        .chunks(10)
+        .enumerate()
+        .map(|(i, some)| sent(&i.to_string(), "2025-01-01", some))
+        .collect();
+    let b = book(config(), mails(messages));
+    let mut expected: Vec<String> = people.iter().map(|p| format!("{p}@example.com")).collect();
+    expected.sort();
+    let mut found = ids(&b);
+    found.sort();
+    assert_eq!(found, expected);
+}
+
+#[test]
 fn bulk_mail_is_no_contact() {
     let base = |id: &str| mail(id, "2025-01-01", "ann@example.com", &["me@example.org"]);
     let mut list = base("1");
